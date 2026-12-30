@@ -44,11 +44,15 @@ CHART = REPO / "chart"
 # TWO THINGS CHANGE THE BYTES, not one: there are fewer ConfigMaps to render at
 # all, AND `chart/templates/configmap.yaml`'s own `metadata:` comment — rendered
 # into every surviving document too — was corrected for the smaller chart, so
-# `shared` and `audit` render with different bytes as well as `gateway` and the
+# `shared` renders with different bytes as well as `gateway` and the
 # rest rendering not at all. Taken by running this file's own `render_sha256`
 # against the edited chart, not transcribed.
 # Hashed after `normalise_render` (below), so it holds under helm 3 and helm 4.
-BASELINE_SHA256 = "6954cbbb6e77fd4bd2740c58d99832449ad6176ff29657746d221c45583ade27"
+#
+# RE-PINNED for the pull request that retired `audit.yaml` (ADR-1699, P6): the
+# `audit` ConfigMap no longer renders, and `chart/templates/configmap.yaml`'s own
+# `metadata:` comment (rendered into `shared`) named `audit` and was reworded.
+BASELINE_SHA256 = "5fe6a926a24c485653db0a58b88cb4856afce285c85494d1d360903f0b7a42a7"
 
 
 def helm(*arguments: str):
@@ -90,6 +94,16 @@ def render_sha256(*arguments: str) -> str:
     return hashlib.sha256(normalise_render(result.stdout).encode()).hexdigest()
 
 
+# A FIXTURE DOCUMENT, standing in for the retired `chart/config/audit.yaml`. It is
+# written into each chart COPY only, so the consequential-knob interface is still
+# proven against a document that carries a default of its own.
+FIXTURE_AUDIT_DOCUMENT = """# fixture audit.yaml: a document with a comment and a default of its own.
+audit:
+  # A fixture default, 90 like the retired file's.
+  retentionDays: 90
+"""
+
+
 def chart_copy(tmp_path: Path, *, declare: dict, schema_properties: dict) -> Path:
     """A copy of the shipped chart with one knob declared consequential.
 
@@ -100,6 +114,10 @@ def chart_copy(tmp_path: Path, *, declare: dict, schema_properties: dict) -> Pat
     """
     copy = tmp_path / "chart"
     shutil.copytree(CHART, copy)
+    # The shipped chart has no `audit.yaml` since ADR-1699 (P6), and most cases
+    # below need a second document that carries a default, so the COPY gets a
+    # fixture one. It is never part of the shipped chart.
+    (copy / "config" / "audit.yaml").write_text(FIXTURE_AUDIT_DOCUMENT)
 
     lines = []
     for stem, knobs in declare.items():
@@ -114,8 +132,8 @@ def chart_copy(tmp_path: Path, *, declare: dict, schema_properties: dict) -> Pat
     return copy
 
 
-# `audit.retentionDays` is NOT used as the fixture knob even though it is the one
-# with no reader. `audit.yaml` defines it, so declaring it consequential is a
+# `audit.retentionDays` is NOT used as the fixture knob. The fixture `audit.yaml`
+# that `chart_copy` writes defines it, so declaring it consequential is a
 # rule-1 collision the gate refuses — which is a case of its own below. The
 # fixture knob is one no document defines, because that is the shape a real
 # declaration has.

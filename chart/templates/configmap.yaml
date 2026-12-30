@@ -2,7 +2,7 @@
 ONE ConfigMap PER FILE IN `config/`, named after the file and carrying it whole.
 
   chart/config/shared.yaml   ->  ConfigMap `shared`,   key `shared.yaml`
-  chart/config/audit.yaml    ->  ConfigMap `audit`,    key `audit.yaml`
+  chart/config/<stem>.yaml   ->  ConfigMap `<stem>`,   key `<stem>.yaml`
 
 and so on. A service mounts the ConfigMaps it reads as DIRECTORIES, so
 `shared.yaml` arrives at `/etc/yadgar/config/shared/shared.yaml` — which is the
@@ -200,19 +200,19 @@ than no case.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  # THE FILE NAME IS THE CONFIGMAP NAME, so `kubectl -n yadgar get cm audit`
-  # answers "what is audit configured with" without anybody having to know a
+  # THE FILE NAME IS THE CONFIGMAP NAME, so `kubectl -n yadgar get cm shared`
+  # answers "what is shared configured with" without anybody having to know a
   # naming scheme.
   #
   # NO PREFIX AND NO RELEASE NAME. A prefix would have to be hard-coded into
   # every consuming chart's volume, which puts this repository's release name
   # inside every other repository that mounts one of these. Checked before
   # choosing it: no OTHER chart in the estate renders a ConfigMap named `shared`
-  # or `audit` today — `gateway` renders its own `gateway-knobs` (ADR-0740),
+  # today — `gateway` renders its own `gateway-knobs` (ADR-0740),
   # deliberately named to stay clear of this repository's names rather than
   # reusing one — so there is nothing to collide with. That is a fact about
   # today rather than a guarantee — a module chart that later renders a
-  # ConfigMap named `shared` or `audit` WOULD collide, and two Argo Applications
+  # ConfigMap named `shared` WOULD collide, and two Argo Applications
   # owning one object is a fight neither wins. The README records these names
   # as reserved.
   name: {{ trimSuffix ".yaml" $file }}

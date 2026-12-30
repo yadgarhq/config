@@ -10,8 +10,8 @@
 # installation that merely consumes it. An installation pins a version.
 #
 # WHAT YOU MAY OVERRIDE: every knob this chart defines, stated in your own values
-# file with the config file's stem outermost — `shared.tlsRotation.pollSeconds`,
-# `shared.tlsRotation.splayMaxSeconds` and `audit.audit.retentionDays`. A knob read
+# file with the config file's stem outermost — `shared.tlsRotation.pollSeconds`
+# and `shared.tlsRotation.splayMaxSeconds`. A knob read
 # by exactly one service, such as `gateway`'s tools-poll interval, is this chart's
 # knob no longer — since ADR-0740 it lives in that service's own chart instead.
 # The ConfigMap is rendered from a DEEP MERGE of the

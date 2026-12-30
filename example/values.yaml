@@ -16,10 +16,6 @@
 #     tlsRotation:
 #       pollSeconds: 30
 #
-#   audit:
-#     audit:
-#       retentionDays: 30
-#
 # The ConfigMap is rendered from a DEEP MERGE of the chart's own document under what
 # you state (ADR-0721), so the line above changes `pollSeconds` and leaves
 # `splayMaxSeconds` at the chart's own 300 — including a value upstream improves in a
@@ -48,7 +44,7 @@
 # ─── what an override costs you ──────────────────────────────────────────────
 #
 # THE COMMENTS IN THE DOCUMENT YOU OVERRIDE, and only that document. A document you
-# do not touch reaches your cluster byte for byte, so `kubectl -n yadgar get cm audit
+# do not touch reaches your cluster byte for byte, so `kubectl -n yadgar get cm shared
 # -o yaml` still shows the reasoning beside each number. A document you DO override is
 # re-emitted from the merged data, so it carries the values without the argument for
 # them, and its keys are sorted rather than in the chart's order. The argument is in

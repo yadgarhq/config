@@ -128,13 +128,12 @@ def test_the_lint_refuses_a_misnested_knob_too():
     passed`; `helm template` is what Argo runs. A schema enforced by only one of
     them would be a gate an adopter never meets.
 
-    `audit.retentionDays` is the knob one level short of its address: the real one
-    is `audit.audit.retentionDays`, because the stem and the document's top-level
-    key are both `audit`. That is the easiest of the four to get wrong.
+    `shared.pollSeconds` is the knob one level short of its address: the real one
+    is `shared.tlsRotation.pollSeconds`, because the block name is part of the path.
     """
-    result = helm("lint", "--strict", str(CHART), "--set", "audit.retentionDays=7")
+    result = helm("lint", "--strict", str(CHART), "--set", "shared.pollSeconds=7")
     assert result.returncode != 0
-    assert "retentionDays" in result.stdout + result.stderr
+    assert "pollSeconds" in result.stdout + result.stderr
 
 
 # ------------------------------------------- helm's reserved key, and subcharts

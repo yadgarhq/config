@@ -123,16 +123,6 @@ def test_an_explicit_zero_wins_over_the_default(tmp_path):
     assert document["tlsRotation"]["pollSeconds"] == 60
 
 
-def test_a_knob_nested_under_its_own_stem_name_lands(tmp_path):
-    """`audit.audit.retentionDays` — the stem and the top-level key are both
-    `audit`, which is the shape most likely to be got wrong by one level.
-    """
-    rendered = render(tmp_path, "audit:\n  audit:\n    retentionDays: 30\n")
-    document = yaml.safe_load(rendered["audit"])
-    assert document["audit"]["retentionDays"] == 30
-    assert "retentionDays: 30\n" in rendered["audit"]
-
-
 def test_the_same_override_through_set_lands_identically(tmp_path):
     """BOTH INPUT PATHS. `--set` parses through `strvals` and a values file through
     `sigs.k8s.io/yaml`; an Argo `helm.parameters` block is the former and a
@@ -146,15 +136,45 @@ def test_the_same_override_through_set_lands_identically(tmp_path):
 # --------------------------------- the per-document split, both halves at once
 
 
+FIXTURE_DOCUMENT = "# a fixture document, with a comment the render must keep\nfixture:\n  knob: 1\n"
+
+
+def chart_with_second_document(tmp_path: Path) -> Path:
+    """A COPY of the chart with a second document beside `shared.yaml`.
+
+    This chart ships one document since ADR-1699 retired `audit.yaml`, so the
+    per-document split cannot be shown on the shipped tree: with one document, "every
+    other document is verbatim" is vacuous. The copy keeps the claim checked.
+    """
+    copy = tmp_path / "chart"
+    shutil.copytree(CHART, copy)
+    (copy / "config" / "other.yaml").write_text(FIXTURE_DOCUMENT)
+    return copy
+
+
+def render_copy(copy: Path, tmp_path: Path, values: str) -> dict[str, str]:
+    path = tmp_path / "values.yaml"
+    path.write_text(values)
+    result = helm("template", "ci-render", str(copy), "-f", str(path))
+    assert result.returncode == 0, result.stderr
+    rendered = {}
+    for document in yaml.safe_load_all(result.stdout):
+        if document:
+            name = document["metadata"]["name"]
+            rendered[name] = document["data"][f"{name}.yaml"]
+    return rendered
+
+
 def test_a_document_with_no_override_stays_BYTE_VERBATIM(tmp_path):
     """ADR-0721's per-document split, the half that keeps what still pays.
 
-    `audit.yaml` is mostly the reasoning for its number, and `kubectl get cm audit
-    -o yaml` is where somebody debugging at 3am reads it. Overriding a knob in
-    `shared.yaml` must not cost that.
+    A document nobody overrides keeps its comments, and `kubectl get cm <name> -o
+    yaml` is where somebody debugging at 3am reads them. Overriding a knob in
+    `shared.yaml` must not cost that to the document beside it.
     """
-    rendered = render(tmp_path, "shared:\n  tlsRotation:\n    pollSeconds: 30\n")
-    assert rendered["audit"] == (CONFIG / "audit.yaml").read_text()
+    copy = chart_with_second_document(tmp_path)
+    rendered = render_copy(copy, tmp_path, "shared:\n  tlsRotation:\n    pollSeconds: 30\n")
+    assert rendered["other"] == FIXTURE_DOCUMENT
 
 
 def test_every_document_but_the_overridden_one_is_byte_verbatim(tmp_path):
@@ -163,11 +183,14 @@ def test_every_document_but_the_overridden_one_is_byte_verbatim(tmp_path):
     unconditionally would still pass a single-document check on a document whose
     merge happened to be a no-op.
     """
-    rendered = render(tmp_path, "shared:\n  tlsRotation:\n    pollSeconds: 30\n")
-    for stem in STEMS:
+    copy = chart_with_second_document(tmp_path)
+    rendered = render_copy(copy, tmp_path, "shared:\n  tlsRotation:\n    pollSeconds: 30\n")
+    stems = sorted(path.stem for path in (copy / "config").glob("*.yaml"))
+    assert stems == ["other", "shared"]
+    for stem in stems:
         if stem == "shared":
             continue
-        assert rendered[stem] == (CONFIG / f"{stem}.yaml").read_text(), stem
+        assert rendered[stem] == (copy / "config" / f"{stem}.yaml").read_text(), stem
 
 
 def test_the_overridden_document_LOSES_its_comments(tmp_path):
@@ -214,7 +237,7 @@ def test_chart_values_yaml_carries_no_default(tmp_path):
 
 
 def test_an_unknown_top_level_key_is_refused_by_the_template(tmp_path):
-    """The merge opens the four knobs the chart knows and nothing else. A key the
+    """The merge opens the knobs the chart knows and nothing else. A key the
     schema does not declare is REFUSED rather than merged into a document as a
     setting no reader opens.
     """
@@ -246,15 +269,15 @@ def test_a_typo_in_a_declared_knob_is_refused(tmp_path):
 
 
 def test_a_knob_under_the_wrong_stem_is_refused(tmp_path):
-    """`audit.tlsRotation.pollSeconds` is a real knob under the wrong document.
+    """`other.tlsRotation.pollSeconds` is a real knob under the wrong document.
     The stem is part of the knob's address, and a merge that ignored it would write
-    a `tlsRotation` block into `audit.yaml` that nothing reads.
+    a `tlsRotation` block into a document that nothing reads.
     """
     result = helm(
-        "template", "ci-render", str(CHART), "--set", "audit.tlsRotation.pollSeconds=30"
+        "template", "ci-render", str(CHART), "--set", "other.tlsRotation.pollSeconds=30"
     )
     assert result.returncode != 0
-    assert "tlsRotation" in result.stderr
+    assert "other" in result.stderr
 
 
 def test_a_string_where_the_schema_wants_an_integer_is_refused(tmp_path):
@@ -266,3 +289,29 @@ def test_a_string_where_the_schema_wants_an_integer_is_refused(tmp_path):
     )
     assert result.returncode != 0
     assert "pollSeconds" in result.stderr
+
+
+# ----------------------------- the audit document is retired (ADR-1699, P6)
+
+
+def test_the_audit_document_is_retired():
+    """ADR-1699 AQ8: `retention.days` lives in the `audit-db` chart, so this chart
+    carries no `audit` document. `shared` is the only one left.
+
+    Three assertions, none redundant: the file is gone, the stem list agrees, and
+    the render names exactly one ConfigMap (a template that kept a hard-coded
+    `audit` entry would pass the first two).
+    """
+    assert not (CONFIG / "audit.yaml").exists()
+    assert STEMS == ["shared"]
+    assert sorted(render(Path("."))) == ["shared"]
+
+
+def test_an_audit_override_is_refused_now_the_document_is_gone(tmp_path):
+    """The old address `audit.audit.retentionDays` must fail loudly, not be
+    absorbed: an adopter who still sets it expects a retention window that this
+    chart no longer owns, so the silent no-op is the defect to close.
+    """
+    result = helm("template", "ci-render", str(CHART), "--set", "audit.audit.retentionDays=30")
+    assert result.returncode != 0
+    assert "audit" in result.stderr
