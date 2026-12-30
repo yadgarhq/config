@@ -10,7 +10,7 @@ It is a **Helm chart that renders ConfigMaps** and nothing else — no controlle
 
 **A configuration knob is read from this repository and from nowhere else** — no compiled-in default, no system-level fallback, no last-resort constant (ADR-0569). A knob this repository does not define makes the owning process refuse to start, naming the knob and the file it was looked for in.
 
-That rule is only workable because of its other half: **this repository ships with working values in it.** Ninety days for audit retention, sixty seconds for the rotation poll. An operator inherits a stated choice and edits it, rather than deriving a number from nothing.
+That rule is only workable because of its other half: **this repository ships with working values in it.** Sixty seconds for the rotation poll. An operator inherits a stated choice and edits it, rather than deriving a number from nothing.
 
 The failure it deletes is specific and this estate has met it: a default compiled into a binary is invisible at the point of use, survives an upgrade unnoticed, and makes the effective setting depend on which layer you happen to inspect. Until 2026-09-05 `yadgar-lifecycle` fell back to `DEFAULT_POLL = 60s` and `DEFAULT_SPLAY_MAX = 300s` when nothing set them, and an installation could run both for a year with nothing anywhere saying so.
 
@@ -39,11 +39,10 @@ chart/consequential.yaml        which knobs carry NO default at all — empty to
 chart/templates/configmap.yaml  one ConfigMap per file below, named after the file
 chart/templates/_merge.tpl      the deep merge that puts an installation's values over those files
 chart/config/shared.yaml        knobs every service reads, with the same value in each
-chart/config/audit.yaml         the audit module's — designed, not built, nothing reads it
 scripts/one_source_per_knob.py  the gate below
 ```
 
-**This repository keeps only what more than one service reads, since ADR-0740.** It shipped one file per service plus a shared one; measured 2026-09-19, six of those seven per-service files held zero knobs — headers and comments only — and the seventh, `gateway.yaml`, held the one knob it ever carried, which `gateway` now defaults and reads from its own chart's `gateway-knobs` ConfigMap instead. Against that content the 382 lines of chart machinery this repository still carries were mostly there so every module had a ConfigMap to mount. `shared.yaml` stays because six services read it with the same value; `audit.yaml` stays for the opposite reason — the audit module does not exist yet to own it, so this repository holds its one knob until it does. The file name is still the ConfigMap name, so `kubectl -n yadgar get cm audit -o yaml` answers "what is audit configured with" with no naming scheme to learn.
+**This repository keeps only what more than one service reads, since ADR-0740.** It shipped one file per service plus a shared one; measured 2026-09-19, six of those seven per-service files held zero knobs — headers and comments only — and the seventh, `gateway.yaml`, held the one knob it ever carried, which `gateway` now defaults and reads from its own chart's `gateway-knobs` ConfigMap instead. Against that content the 382 lines of chart machinery this repository still carries were mostly there so every module had a ConfigMap to mount. `shared.yaml` stays because six services read it with the same value; `audit.yaml` is retired (ADR-1699, P6): its one knob, `retention.days`, lives in the `audit-db` chart beside its only reader, required, with 90 as the shipped value. The file name is still the ConfigMap name, so `kubectl -n yadgar get cm shared -o yaml` answers "what is shared configured with" with no naming scheme to learn.
 
 **Nothing enumerates the files that remain.** `chart/templates/configmap.yaml` globs `config/*.yaml`, so a future cross-service knob is added the same way a per-service one used to be — a file, not a code change.
 
@@ -61,7 +60,7 @@ D34 already states this for prompts — resolution replaces, it does not merge �
 
 ### Blast radius
 
-**Editing `shared.yaml` restarts everything that mounts it**, which is all six services — `gateway`, `iam`, `task`, `iam-db`, `task-db` and `project-db`. That is correct by construction and worth knowing before you edit: a change to a shared knob is a deliberate estate-wide roll, not a surprise. `audit.yaml`'s blast radius is nobody's today, because nothing mounts it (the audit module is designed, not built) — and a knob read by exactly one _existing_ service, such as `gateway`'s tools-poll interval, is edited in that service's own chart, not here (ADR-0740).
+**Editing `shared.yaml` restarts everything that mounts it**, which is all six services — `gateway`, `iam`, `task`, `iam-db`, `task-db` and `project-db`. That is correct by construction and worth knowing before you edit: a change to a shared knob is a deliberate estate-wide roll, not a surprise. A knob read by exactly one _existing_ service, such as `gateway`'s tools-poll interval, is edited in that service's own chart, not here (ADR-0740).
 
 **Configuration changes roll pods by design.** A value read at boot changes by the process being restarted onto it, and nobody should read that restart as a fault. The mechanism is ADR-0523's rotation watcher and it needed no new code: it already watches every file the process read at boot, so a mounted ConfigMap is in the watch set by that rule alone. An operator edits a file here, Argo syncs the ConfigMap, kubelet swaps the mounted file, the digest changes, the pod drains and exits, and the supervisor restarts it onto the new value.
 
@@ -69,7 +68,7 @@ D34 already states this for prompts — resolution replaces, it does not merge �
 
 ADR-0705 splits defaults on exactly this criterion. A knob **may** carry a default in the pinned chart. A knob whose wrong value carries real consequence carries **no** default and is declared with Helm's `required`, so the sync fails naming the knob and the file.
 
-**Both halves are built, and they answer different questions.** `chart/values.schema.json` says which knobs an installation MAY set — all three of them — and `chart/consequential.yaml` says which carry no default to fall back on. A knob listed in the second carries no default anywhere: it is absent from `chart/config/`, the adopter states it in their own values file, and nothing renders until they do — ADR-0705's "the refusal moves from boot to sync". Either way `chart/templates/configmap.yaml` merges the installation's values into that document, so the value lands in the one file the reader opens.
+**Both halves are built, and they answer different questions.** `chart/values.schema.json` says which knobs an installation MAY set — both of them — and `chart/consequential.yaml` says which carry no default to fall back on. A knob listed in the second carries no default anywhere: it is absent from `chart/config/`, the adopter states it in their own values file, and nothing renders until they do — ADR-0705's "the refusal moves from boot to sync". Either way `chart/templates/configmap.yaml` merges the installation's values into that document, so the value lands in the one file the reader opens.
 
 **An earlier attempt read the chart's own packaged documents instead, and it was cut before it merged.** Helm's `required` does work over `.Files.Get` then `fromYaml`, measured — but it inverts the guarantee ADR-0705 wants. A knob with no default is absent from `chart/config/`, so a refusal reading `chart/config/` fires for **everyone**: this repository's own `helm lint`, the reference cluster, every installation, permanently, with no way for an adopter to satisfy it. The only way to make it pass was to put the value back, at which point the knob has a default and is no longer the case the rule is about. The input source is the whole of the difference.
 
@@ -77,25 +76,22 @@ ADR-0705 splits defaults on exactly this criterion. A knob **may** carry a defau
 
 **One limit remains, and it is deliberate.** The moment the list is non-empty **this chart cannot render itself bare** — which is the point, and it lands on upstream too: `helm lint` and `ci / passed` must then be given `example/values.yaml` with the knob stated in it.
 
-**`chart/consequential.yaml` is empty. That is a classification, not an omission.** All three knobs this repository defines keep their shipped default:
+**`chart/consequential.yaml` is empty. That is a classification, not an omission.** Both knobs this repository defines keep their shipped default:
 
 | knob                          | reader                                       | why it keeps its default                                                                                                                                                                                                         |
 | ----------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tlsRotation.pollSeconds`     | `yadgar-lifecycle`, read by all six services | It sets how promptly a rotated certificate is picked up, and how hard the API server is polled. The deadline it protects is 30 days wide, so a wrong value degrades timing rather than correctness.                              |
 | `tlsRotation.splayMaxSeconds` | `yadgar-lifecycle`, read by all six services | It bounds how long a replica waits before exiting onto a change. A large value delays the roll; `0` exits at once and is a supported choice. Either way the cost is timing, and the worst case is two replicas leaving together. |
-| `audit.retentionDays`         | **none — awaiting its consumer**             | Nothing consumes it, so no value of it can be wrong yet. The paragraph below is the one to read before changing this row.                                                                                                        |
 
-`toolsPoll.intervalSeconds` isn't in this table any more: since ADR-0740 it is `gateway`'s own knob, defaulted and classified in `yadgarhq/gateway`'s own chart, not this one.
+`toolsPoll.intervalSeconds` isn't in this table any more: since ADR-0740 it is `gateway`'s own knob, defaulted and classified in `yadgarhq/gateway`'s own chart, not this one. `audit.retentionDays` isn't either: since ADR-1699 the retention window is `retention.days` in the `audit-db` chart, classified there (ADR-0705).
 
 **No knob here warrants `required` today, and ADR-0705 makes that the default posture rather than a preference.** It rejects forbidding chart defaults entirely, because "adding one upstream knob would then fail every installation's sync until each adopted the line, making every knob addition a breaking upgrade". A refusal has to buy something to be worth a breaking upgrade.
 
 **The rotation knobs with a reader are already covered one layer down.** Delete one of their lines and the fault does not pass silently: the process refuses to start, naming the knob and the file it looked in — `shared.yaml` says so about its own knobs, and ADR-0705 amends ADR-0569 on the ORIGIN of a value only, so that refusal still stands. A chart-side `required` on them would add a second refusal for one fault, and its message would tell an adopter to edit `chart/config/shared.yaml` — a file that, under ADR-0705's own delivery model, an adopter never has.
 
-**`audit.retentionDays` looks like the archetype and is not, because it has no reader at all.** The audit store is designed and not built, and ADR-0574 records that reader-less state as deliberate rather than an oversight. Declaring it `required` would force every installation to state a number nothing consumes: a refusal that protects nothing and fails syncs to do it. **Do not read the missing reader as a defect to fix by making the knob refuse.** When the audit module ships and reads this file, classify it again — D25 says an audit log with silent holes is worse than none, because it will be trusted, and a retention window only becomes consequential once something honours it.
-
 **The file a refusal names follows the delivery path.** The refusal that exists today is the boot-time one, raised by each knob's own reader, and a knob lives in `chart/config/<file>.yaml`, so that is the file its message names. ADR-0705's own delivery — the chart pinned as an OCI artifact, the values held in an organisation's own repository — **is now expressible**, and a consequential knob's refusal is raised by the chart at sync rather than by the reader at boot. Its message names the knob, the path to set it under in the adopter's values file, and the `chart/config/` document it belongs to, because that document is what the value is merged into and what the reader opens. **No knob takes that path today**, so every refusal that actually fires in this estate is still the boot-time one.
 
-**This chart reads a Helm value for every knob it defines, and refuses every other key.** Two failures were shipped before this one worked. Up to chart 0.1.1 a key set in a values file, in an Argo Application's `helm.parameters`, or with `--set` reached nothing and reported success — the silent no-op ADR-0569 exists to delete, one layer out. Up to 0.1.4 it was refused in full, which sounds stricter and is worse: an adopter could clone nothing and also change nothing, which is ADR-0705's own rejected alternative built by accident. Now `chart/values.schema.json` declares the three knobs, typed, and `additionalProperties: false` at EVERY level refuses everything else by name in both `helm lint` and `helm template`.
+**This chart reads a Helm value for every knob it defines, and refuses every other key.** Two failures were shipped before this one worked. Up to chart 0.1.1 a key set in a values file, in an Argo Application's `helm.parameters`, or with `--set` reached nothing and reported success — the silent no-op ADR-0569 exists to delete, one layer out. Up to 0.1.4 it was refused in full, which sounds stricter and is worse: an adopter could clone nothing and also change nothing, which is ADR-0705's own rejected alternative built by accident. Now `chart/values.schema.json` declares the two knobs, typed, and `additionalProperties: false` at EVERY level refuses everything else by name in both `helm lint` and `helm template`.
 
 **Closed at every level, not only at the root, and the reason is the merge.** The plausible mistake is not `foo`, it is `pollSecond` — and a typo one level down is an additional property of `tlsRotation` rather than of the root. Accepted, it would be MERGED into `shared.yaml` beside the knob it was meant to be: two keys, both looking set, one of them read.
 
@@ -125,19 +121,13 @@ volumes:
   - name: config-shared
     configMap:
       name: shared
-  - name: config-audit
-    configMap:
-      name: audit
 volumeMounts:
   - name: config-shared
     mountPath: /etc/yadgar/config/shared
     readOnly: true
-  - name: config-audit
-    mountPath: /etc/yadgar/config/audit
-    readOnly: true
 ```
 
-The second volume above is illustrative — no service reads `audit.yaml` today, and this repository renders only `shared` and `audit` since ADR-0740. A service with a knob only it reads owns that knob in its own chart instead, the way `yadgarhq/gateway` does for `gateway-knobs` (ADR-0740).
+This repository renders only `shared` since ADR-1699 retired `audit`. A service with a knob only it reads owns that knob in its own chart instead, the way `yadgarhq/gateway` does for `gateway-knobs` (ADR-0740).
 
 `/etc/yadgar/config` is `yadgar_lifecycle::rotate::CONFIG_DIR`, and a test asserts its exact spelling. The mount path and that constant must agree; they disagree LOUDLY — a mismatch produces a refusal naming the path the process looked in.
 
@@ -214,21 +204,20 @@ Argo syncs this chart through `yadgarhq/deploy`'s `infra/config-app.yaml`, at a 
 
 **Do not add the `yadgar-deployable` topic to this repository.** The ApplicationSet in `yadgarhq/argocd` selects repositories by that topic AND a `chart/` directory, and this repository has the directory. Adding the topic would mint a second Application for the same chart at sync wave 10 — after the modules that read it — and two Applications owning one set of ConfigMaps is a fight neither wins.
 
-**These ConfigMap names are reserved**: `shared`, `audit`, in namespace `yadgar`. That is the whole of what this repository renders, since ADR-0740: the seven per-service documents this chart used to carry — `gateway`, `iam`, `iam-db`, `task`, `task-db`, `project`, `project-db` — moved out or were deleted outright, because each had at most one reader and a document read by one service belongs in that service's own chart, not here. A module chart that later renders a ConfigMap named `shared` or `audit` would collide with this repository; nothing else is this repository's to reserve any more.
+**This ConfigMap name is reserved**: `shared`, in namespace `yadgar`. That is the whole of what this repository renders, since ADR-1699 retired `audit`: the seven per-service documents this chart used to carry — `gateway`, `iam`, `iam-db`, `task`, `task-db`, `project`, `project-db` — moved out or were deleted outright, because each had at most one reader and a document read by one service belongs in that service's own chart, not here. A module chart that later renders a ConfigMap named `shared` would collide with this repository; nothing else is this repository's to reserve any more.
 
-**A module chart DOES render a ConfigMap today.** `yadgarhq/gateway` renders its own `gateway-knobs` from its own chart (gateway#92), carrying the one knob only it reads — deliberately named to stay clear of the two names above rather than reusing `gateway`, which this repository still could have rendered.
+**A module chart DOES render a ConfigMap today.** `yadgarhq/gateway` renders its own `gateway-knobs` from its own chart (gateway#92), carrying the one knob only it reads — deliberately named to stay clear of the name above rather than reusing `gateway`, which this repository still could have rendered.
 
 ## Status
 
-| knob                          | reader                                                                      |
-| ----------------------------- | --------------------------------------------------------------------------- |
-| `tlsRotation.pollSeconds`     | `yadgar-lifecycle`, read by all six services                                |
-| `tlsRotation.splayMaxSeconds` | `yadgar-lifecycle`, read by all six services                                |
-| `audit.retentionDays`         | **none — awaiting its consumer.** The audit store is designed and not built |
+| knob                          | reader                                       |
+| ----------------------------- | -------------------------------------------- |
+| `tlsRotation.pollSeconds`     | `yadgar-lifecycle`, read by all six services |
+| `tlsRotation.splayMaxSeconds` | `yadgar-lifecycle`, read by all six services |
 
 `toolsPoll.intervalSeconds` is not this repository's knob any more: since ADR-0740 `gateway`, the only service that ever read it, carries it in its own chart's `gateway-knobs` ConfigMap instead.
 
-Every one of them carries its shipped default and none is declared with Helm's `required`; the classification and the reasoning for each are under "Blast radius" above. **All three are settable from an installation's own values file** — `chart/values.schema.json` declares each with a type, and the ConfigMap is rendered from a deep merge of the chart's document under those values (ADR-0721).
+Both carry its shipped default and none is declared with Helm's `required`; the classification and the reasoning for each are under "Blast radius" above. **Both are settable from an installation's own values file** — `chart/values.schema.json` declares each with a type, and the ConfigMap is rendered from a deep merge of the chart's document under those values (ADR-0721).
 
 The rotation knobs have a reader in the library and **all six services read them from here.** `gateway`, `iam`, `task`, `iam-db`, `task-db` and `project-db` all pin `yadgar-lifecycle` `v0.2.3`, the version that reads this repository, and none of them carries a `tlsRotation` block in its own chart values any longer — that source was deleted once the cut-over landed.
 

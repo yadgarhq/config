@@ -29,22 +29,22 @@
 #   <config file stem>:
 #     - <dotted knob path>
 #
-# So a consequential `archive.bucketName` in `chart/config/audit.yaml` reads:
+# So a consequential `archive.bucketName` in `chart/config/<stem>.yaml` reads:
 #
-#   audit:
+#   <stem>:
 #     - archive.bucketName
 #
 # and the adopter states it in their own values file under the SAME two names,
 # the file stem outermost:
 #
-#   audit:
+#   <stem>:
 #     archive:
-#       bucketName: yadgar-audit-archive
+#       bucketName: yadgar-archive
 #
-# `chart/templates/configmap.yaml` then merges that into `chart/config/audit.yaml`,
+# `chart/templates/configmap.yaml` then merges that into `chart/config/<stem>.yaml`,
 # so the value lands in the ONE document the reader opens. A service mounts the
 # ConfigMap as a DIRECTORY and reads one named path
-# (`/etc/yadgar/config/audit/audit.yaml`), so a second key or a second ConfigMap
+# (`/etc/yadgar/config/<stem>/<stem>.yaml`), so a second key or a second ConfigMap
 # would be a file nothing ever opens.
 #
 # ─── three things adding a line here obliges you to do ───────────────────────

@@ -32,24 +32,6 @@
           }
         }
       }
-    },
-    "audit": {
-      "type": "object",
-      "description": "Overrides for chart/config/audit.yaml \u2014 the audit module is designed and not built, so nothing reads this yet.",
-      "additionalProperties": false,
-      "properties": {
-        "audit": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "retentionDays": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "How long an audit record is kept. D25 is the constraint any change has to respect: an audit log with silent holes is worse than none, because it will be trusted."
-            }
-          }
-        }
-      }
     }
   }
 }
