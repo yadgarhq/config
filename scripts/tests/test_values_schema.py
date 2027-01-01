@@ -88,8 +88,10 @@ def every_level(node, prefix=""):
 def test_the_chart_renders_with_no_values():
     """THE NORMAL CASE, and the one a closed schema could plausibly break.
 
-    Argo passes nothing today: `yadgarhq/deploy`'s `infra/config-app.yaml` declares
-    no `helm:` block at all, so the live sync renders exactly this.
+    Argo passes nothing today: `yadgarhq/argocd`'s `applications/yadgar.yaml` (argocd
+    be1f7eb) sets no `config:` values on the parent chart, and the retired
+    `yadgarhq/deploy`'s `infra/config-app.yaml` declared no `helm:` block at all, so
+    the live sync renders exactly this.
     """
     result = helm("template", "ci-render", str(CHART))
     assert result.returncode == 0, result.stderr

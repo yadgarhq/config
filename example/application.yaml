@@ -3,11 +3,13 @@
 # configuration. You clone nothing and you never fork the chart (ADR-0705).
 #
 # This file is a REFERENCE, not a live manifest. Nothing in this repository syncs
-# it — `yadgarhq/deploy`'s own `infra/config-app.yaml` is what deploys config into
-# the reference installation. The two differ on purpose: that one tracks `main` by
-# a git path under D55, so a merge here reaches the reference cluster immediately.
-# That is right for the repository that OWNS the chart and wrong for an
-# installation that merely consumes it. An installation pins a version.
+# it — the reference installation takes config as the `config` subchart of the
+# parent chart `yadgarhq/chart`, which `yadgarhq/argocd`'s `applications/yadgar.yaml`
+# deploys. The retired `yadgarhq/deploy`'s `infra/config-app.yaml` used to deploy
+# it, and it tracked `main` by a git path under D55, so a merge here reached the
+# reference cluster immediately. That was right for the repository that OWNS the
+# chart and wrong for an installation that merely consumes it. An installation
+# pins a version.
 #
 # WHAT YOU MAY OVERRIDE: every knob this chart defines, stated in your own values
 # file with the config file's stem outermost — `shared.tlsRotation.pollSeconds`
@@ -74,8 +76,8 @@
 # THE SCHEME-LESS `repoURL` IS DELIBERATE. Argo auto-enables OCI for a Helm source
 # whose `repoURL` carries no scheme, which is why `chart:` sits beside it. The
 # explicit `oci://` form also works but takes `path: .` instead of `chart:`, and
-# the two must not be mixed — `yadgarhq/deploy`'s `infra/envoy-gateway.yaml` says
-# so at the site where it chose the other one.
+# the two must not be mixed — the retired `yadgarhq/deploy`'s
+# `infra/envoy-gateway.yaml` said so at the site where it chose the other one.
 #
 # NO REPOSITORY SECRET, because the package is public and an anonymous pull is
 # what every installation does. Measured: an anonymous token request for

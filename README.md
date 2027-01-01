@@ -27,7 +27,7 @@ The failure it deletes is specific and this estate has met it: a default compile
 
 A third mechanism would put one concept in two places, which is the single-writer failure D4 exists to prevent.
 
-**It never holds a secret.** This repository is PUBLIC and it is the thing operators clone, so anything secret in it is published. Credentials keep their existing homes: `yadgarhq/deploy`'s `infra/bootstrap` generates what it can (ADR-0517), and a data-bearing key is supplied by hand and deliberately never generated (ADR-0518). A knob whose value would be sensitive is a signal that it does not belong here at all — raise it rather than inventing a split.
+**It never holds a secret.** This repository is PUBLIC and it is the thing operators clone, so anything secret in it is published. Credentials keep their existing homes: `yadgarhq/platform`'s `chart/templates/bootstrap-secrets.yaml` generates what it can (ADR-0517; the retired `yadgarhq/deploy` ran `infra/bootstrap` before that layer moved to `yadgarhq/platform`), and a data-bearing key is supplied by hand and deliberately never generated (ADR-0518). A knob whose value would be sensitive is a signal that it does not belong here at all — raise it rather than inventing a split.
 
 ## Layout
 
@@ -140,11 +140,14 @@ Never `envFrom`. Environment variables are fixed at container start and kubelet 
 have this installation's configuration. You clone nothing, and you never fork the
 chart (ADR-0705).
 
-That file is a reference and nothing syncs it from here. `yadgarhq/deploy`'s
-`infra/config-app.yaml` is what deploys config into the reference cluster, and the
-two differ on purpose: that one follows `main` by a git path under D55, so a merge
-here reaches the reference cluster at once. That is right for the repository that
-owns the chart and wrong for an installation consuming it, which pins a version.
+That file is a reference and nothing syncs it from here. The reference cluster
+takes config as the `config` subchart of the parent chart `yadgarhq/chart`, which
+`yadgarhq/argocd`'s `applications/yadgar.yaml` deploys (argocd be1f7eb). The
+retired `yadgarhq/deploy` deployed it through `infra/config-app.yaml`, which
+followed `main` by a git path under D55, so a merge here reached that cluster at
+once. That was right for the repository that owns the chart and wrong for an
+installation consuming it, which pins a version. Today the parent chart pins a
+config version, as an installation does.
 
 `example/values.yaml` is the values file that goes beside it, and copying it as it
 stands changes nothing. **No knob requires a value today**, which is measured rather
@@ -200,7 +203,7 @@ with no values supplied at all. A parent states this installation's knobs under
 
 ## Deployment
 
-Argo syncs this chart through `yadgarhq/deploy`'s `infra/config-app.yaml`, at a **sync wave earlier than the modules**. The ordering is load-bearing: every ConfigMap must exist before any pod that mounts it, or a first sync on a fresh cluster leaves pods in `ContainerCreating` waiting for a file.
+Argo syncs this chart as the `config` subchart of the parent chart `yadgarhq/chart`, through `yadgarhq/argocd`'s `applications/yadgar.yaml`. The retired `yadgarhq/deploy` synced it through `infra/config-app.yaml`, at a **sync wave earlier than the modules**. The ordering is load-bearing: every ConfigMap must exist before any pod that mounts it, or a first sync on a fresh cluster leaves pods in `ContainerCreating` waiting for a file.
 
 **Do not add the `yadgar-deployable` topic to this repository.** The ApplicationSet in `yadgarhq/argocd` selects repositories by that topic AND a `chart/` directory, and this repository has the directory. Adding the topic would mint a second Application for the same chart at sync wave 10 — after the modules that read it — and two Applications owning one set of ConfigMaps is a fight neither wins.
 
