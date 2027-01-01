@@ -525,8 +525,9 @@ def test_the_render_normaliser_still_sees_every_other_byte():
 def test_declaring_nothing_renders_the_baseline_byte_for_byte():
     """THE GATE ON THIS WHOLE CHANGE. The shipped list is empty, so the values
     layering must be inert: one rendered byte different means it leaks into the
-    defaulted path, and the leak would be discovered at `yadgarhq/deploy`'s sync
-    wave -12, ahead of every module.
+    defaulted path, and the leak would be discovered at the reference cluster's first
+    sync, ahead of every module (`yadgarhq/deploy`, now retired, ran it at sync
+    wave -12).
     """
     assert render_sha256(str(CHART)) == BASELINE_SHA256
 
